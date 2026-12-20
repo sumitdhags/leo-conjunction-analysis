@@ -23,7 +23,7 @@ RE = 6378.137     # km
 # Settings (state these in the report)
 CATALOG_FILES = ["active.tle", "cosmos-2251-debris.tle",
                  "iridium-33-debris.tle", "fengyun-1c-debris.tle"]
-EXCLUDE_NAME_PREFIXES = ["STARLINK"]  # set to [] to keep them
+EXCLUDE_NAME_PREFIXES = ["STARLINK", "KUIPER", "GEESAT"]  # frequent manoeuvrers and target's siblings
 MAX_EPOCH_AGE_DAYS = 30
 ALT_PAD_KM = 50.0
 DAYS = 30
