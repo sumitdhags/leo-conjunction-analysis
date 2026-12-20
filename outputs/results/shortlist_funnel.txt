@@ -1,0 +1,6 @@
+Pool (unique, without target): 18430
+Epoch within 30 days: 18430
+Excluding ['STARLINK']: 7895
+Altitude overlap 564-675 km: 1878
+Propagated without SGP4 errors: 1878
+Kept: closest 25: 25
