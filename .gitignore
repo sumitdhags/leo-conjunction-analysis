@@ -229,3 +229,6 @@ __pycache__/
 .vscode/
 .DS_Store
 Thumbs.db
+
+data/spacetrack_raw.json
+outputs/results/*.npz

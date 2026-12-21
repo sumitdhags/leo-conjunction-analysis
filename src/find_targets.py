@@ -30,7 +30,7 @@ for i in range(0, len(lines) - 2):
     n = sat.no_kozai / 60.0
     a = (MU / n ** 2) ** (1 / 3)
     peri, apo = a * (1 - sat.ecco) - RE, a * (1 + sat.ecco) - RE
-    if ALT_MIN <= peri and apo <= ALT_MAX and sat.ecco <= MAX_ECC:
+    if ALT_MIN <= peri and apo <= ALT_MAX and sat.ecco <= MAX_ECC and 40 <= sat.inclo * 57.29578 <= 75:
         rows.append(dict(name=name, norad=sat.satnum,
                          incl_deg=round(sat.inclo * 57.29578, 2),
                          perigee_km=round(peri, 1), apogee_km=round(apo, 1),
