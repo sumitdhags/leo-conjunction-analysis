@@ -1,0 +1,7 @@
+Downloaded (UTC): 2026-12-21 08:26
+Query: https://www.space-track.org/basicspacedata/query/class/gp/decay_date/null-val/epoch/%3Enow-30/orderby/norad_cat_id/format/json
+Records: 33067; without TLE lines (skipped): 0
+spacetrack_payload.tle: 19808
+spacetrack_rocket_body.tle: 2229
+spacetrack_debris.tle: 10444
+spacetrack_unknown.tle: 586

@@ -21,9 +21,9 @@ MU = 398600.4418  # km^3/s^2
 RE = 6378.137     # km
 
 # Settings (state these in the report)
-CATALOG_FILES = ["active.tle", "cosmos-2251-debris.tle",
-                 "iridium-33-debris.tle", "fengyun-1c-debris.tle"]
-EXCLUDE_NAME_PREFIXES = ["STARLINK", "KUIPER", "GEESAT"]  # frequent manoeuvrers and target's siblings
+CATALOG_FILES = ["spacetrack_payload.tle", "spacetrack_rocket_body.tle",
+                 "spacetrack_debris.tle", "spacetrack_unknown.tle"]
+EXCLUDE_NAME_PREFIXES = ["STARLINK", "KUIPER", "GEESAT", "ONEWEB", "TBA"]  # manoeuvring constellations, target's siblings, unidentified objects
 MAX_EPOCH_AGE_DAYS = 30
 ALT_PAD_KM = 50.0
 DAYS = 30
