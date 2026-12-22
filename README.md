@@ -1,6 +1,6 @@
 # Conjunction assessment and collision avoidance for one LEO satellite
 
-This tool finds objects that pass close to LANDSAT 8 (NORAD 39084), works out how risky each pass is, plans a small avoidance burn, and estimates the propellant (as delta-V) for a 5-year mission. It uses public TLE data and SGP4.
+This tool finds objects that pass close to ORBCOMM FM 110 (NORAD 41182), works out how risky each pass is, plans a small avoidance burn, and estimates the propellant (as delta-V) for a 5-year mission. It uses public TLE data and SGP4.
 
 ## How to run it
 
