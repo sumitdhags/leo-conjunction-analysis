@@ -1,0 +1,17 @@
+{
+  "object": "PEGASUS DEB",
+  "norad": 25445,
+  "tca_utc": "2027-01-10 09:33:08.825",
+  "burn_utc": "2027-01-10 08:43:44.058",
+  "hours_before": 0.82,
+  "direction": "slow down",
+  "burn_ms": 0.52,
+  "burn_and_return_ms": 1.04,
+  "miss_before_km": 3.08398008695464,
+  "miss_after_km": 5.019642959065534,
+  "pc_before": 3.2345427822095463e-06,
+  "pc_after": 1.8773259549887635e-07,
+  "nearest_on_new_path_km": 5.016874406387574,
+  "nearest_object": "PEGASUS DEB",
+  "thruster_minutes": 0.2583257575757576
+}

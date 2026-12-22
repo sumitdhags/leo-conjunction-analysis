@@ -1,0 +1,17 @@
+LANDSAT 8: 702 to 703 km, mean height 703 km, speed 7.50 km/s
+Drag number: 0.0068 m^2/kg small area forward, 0.009 m^2/kg large area forward
+Air density at this height (normal Sun): 3.51e-14 kg/m^3
+One avoidance burn with return burn: 104.0 cm/s
+Optional end burn down to 300 km: 110.6 m/s
+Time to deorbit without an engine:
+  Sun low: deorbits in 707.0 years small area forward, 531.83 years large area forward
+  Sun mean: deorbits in 176.8 years small area forward, 132.96 years large area forward
+  Sun high: deorbits in 50.5 years small area forward, 37.99 years large area forward
+
+5-year budget (m/s):
+ sun  drag_makeup_ms  collision_avoidance_ms  end_of_life_reserve_ms  margin_ms  total_ms
+ low             0.3                    10.4                   110.6       24.2     145.5
+mean             1.1                    10.4                   110.6       24.4     146.4
+high             3.7                    10.4                   110.6       24.9     149.6
+
+250 satellites: about 500 avoidance burns a year, or 10 a week

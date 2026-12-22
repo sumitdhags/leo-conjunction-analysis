@@ -1,184 +1,142 @@
-"""Task 2: find, refine and rank close approaches between the target and the shortlist.
+"""(Task 2): find every close pass and put them in order.
 
-Inputs:  data/target.tle, data/shortlist.tle, outputs/results/shortlist.csv
-Outputs: outputs/results/conjunctions.csv
-         outputs/results/conjunctions.xlsx (sheets: all_events, closest_per_object)
-         outputs/plots/conjunction_timeline.png
-         outputs/plots/conjunction_closest.png
+How it works:
+    1. Check the distance to each object every 10 seconds.
+    2. Find every "dip", where the distance goes down and then up again.
+    3. Zoom in on each dip to find the exact moment of the closest point (TCA).
+    4. Write down how close it was, how fast, and in which direction.
+
+Inputs  : data/target.tle, data/shortlist.tle, outputs/results/shortlist.csv
+Outputs : outputs/results/conjunctions.csv and .xlsx     # ordered list
+          outputs/plots/passes_month.png                 # all passes in the month
+          outputs/plots/closest_pass.png                 # the closest pass, zoomed in
 """
-from datetime import datetime, timedelta
-from pathlib import Path
-import time
-
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
-import matplotlib.pyplot as plt
 from scipy.optimize import minimize_scalar
-from sgp4.api import Satrec
 
-from shortlist import read_tle  # TLE reader from Step 6
+from settings import DAYS, FINE_STEP_S, PLOTS, REPORT_KM, RESULTS, V_REL_MAX
+from tle_utils import epoch_day, load_shortlist, load_target, split, utc_text, where
 
-ROOT = Path(__file__).resolve().parent.parent
-DATA = ROOT / "data"
-RESULTS = ROOT / "outputs" / "results"
-PLOTS = ROOT / "outputs" / "plots"
-RESULTS.mkdir(parents=True, exist_ok=True)
-PLOTS.mkdir(parents=True, exist_ok=True)
+# Between two checks a fast object can travel far. So we zoom in on every dip below this
+# distance. Then no pass closer than REPORT_KM can hide between two checks.
 
-# Settings (state these in the report)
-DAYS = 30
-STEP_S = 10            # sampling step for finding candidates
-REPORT_KM = 20.0       # keep events with miss distance at or below this
-V_REL_MAX = 16.0       # km/s, upper bound on LEO relative speed
-CANDIDATE_KM = REPORT_KM + V_REL_MAX * STEP_S / 2   # 100 km: no event can hide between samples
+ZOOM_KM = REPORT_KM + V_REL_MAX * FINE_STEP_S / 2
 
 
-def jd_at(tsat, t_s):
-    """Julian date (whole, fraction) at t_s seconds after the target TLE epoch."""
-    fr_all = tsat.jdsatepochF + np.asarray(t_s, dtype=float) / 86400.0
-    whole = np.floor(fr_all)
-    return tsat.jdsatepoch + whole, fr_all - whole
+def exact_time(target, sat, early, late):
+    """Find the exact moment of the closest point.
+
+    Input   : early, late = two times (seconds) with the closest point between them
+    Output  : time of closest approach in seconds, good to about 0.001 s
+    """
+    def distance(wait):                # wait = seconds after "early"; small numbers stay exact
+        t = early + wait
+        return float(np.linalg.norm(where(sat, target, t)[0] - where(target, target, t)[0]))
+    return early + minimize_scalar(distance, bounds=(0, late - early), method="bounded",
+                                   options={"xatol": 1e-4}).x
 
 
-def state(sat, jd, fr):
-    """SGP4 position and velocity (TEME, km and km/s) at one or more times."""
-    e, r, v = sat.sgp4_array(np.atleast_1d(jd), np.atleast_1d(fr))
-    return e, r, v
+def describe(target, sat, name, kind, t):
+    """Write down everything about one pass.
+
+    Input   : t = time of closest approach (seconds)
+    Output  : a dictionary, which becomes one row of the table
+    """
+    our_r, our_v = where(target, target, t)
+    r, v = where(sat, target, t)
+    up, along, side = split(our_r, our_v, r - our_r)
+    return {"norad": sat.satnum, "name": name, "kind": kind, "tca_utc": utc_text(target, t),
+            "tca_s": round(t, 4), "day": round(t / 86400, 3),
+            "miss_km": round(float(np.linalg.norm(r - our_r)), 4),
+            "up_km": round(float(up[0]), 4), "along_km": round(float(along[0]), 4),
+            "side_km": round(float(side[0]), 4),
+            "speed_kms": round(float(np.linalg.norm(v - our_v)), 4),
+            # How many days ahead each TLE is used. More days = less sure.
+            "our_forecast_days": round(t / 86400, 3),
+            "object_forecast_days": round(epoch_day(target) + t / 86400 - epoch_day(sat), 3)}
 
 
-def rtn(r_t, v_t, dr):
-    """Radial, along-track and cross-track parts of dr in the target's frame (row-wise)."""
-    R = r_t / np.linalg.norm(r_t, axis=1)[:, None]
-    N = np.cross(r_t, v_t)
-    N /= np.linalg.norm(N, axis=1)[:, None]
-    T = np.cross(N, R)
-    return (dr * R).sum(1), (dr * T).sum(1), (dr * N).sum(1)
+def find_passes(target, sat, name, kind, times, our_r):
+    """Find all close passes of one object.
+
+    Input   : times = all the check times (seconds), our_r = our position at each check
+    Output  : a list of rows, one for each pass closer than REPORT_KM
+    """
+    d = np.linalg.norm(where(sat, target, times)[0] - our_r, axis=1)
+    dip = np.where((d[1:-1] < d[:-2]) & (d[1:-1] <= d[2:]) & (d[1:-1] < ZOOM_KM))[0] + 1
+    rows = [describe(target, sat, name, kind, exact_time(target, sat, times[i - 1], times[i + 1]))
+            for i in dip]
+    return [row for row in rows if row["miss_km"] <= REPORT_KM]
 
 
-def jd_to_utc(jd_full):
-    return datetime(2000, 1, 1, 12) + timedelta(days=float(jd_full) - 2451545.0)
+def draw_passes(name, table):
+    """Plot one dot for each pass: when it happens and how close it is."""
+    fig, ax = plt.subplots(figsize=(10, 4.5))
+    for kind, part in table.groupby("kind"):
+        ax.scatter(part["day"], part["miss_km"], s=18, label=kind)
+    ax.set(xlabel="Days after the TLE of the target satellite", ylabel="Miss distance (km)", ylim=(0, None),
+           title=f"{name}: passes closer than {REPORT_KM:.0f} km in {DAYS} days")
+    ax.grid(alpha=0.3)
+    ax.legend()
+    fig.tight_layout()
+    fig.savefig(PLOTS / "passes_month.png", dpi=150)
+    plt.close(fig)
 
 
-def refine_tca(tsat, osat, t_lo, t_hi):
-    """Time (s after target epoch) of minimum distance between t_lo and t_hi."""
-    def dist(t):
-        jd, fr = jd_at(tsat, t)
-        _, rt, _ = state(tsat, jd, fr)
-        _, ro, _ = state(osat, jd, fr)
-        return float(np.linalg.norm(ro[0] - rt[0]))
-    res = minimize_scalar(dist, bounds=(t_lo, t_hi), method="bounded",
-                          options={"xatol": 1e-3})
-    return res.x
+def draw_closest(name, target, sat, row):
+    """Plot the closest pass: the distance, and the path as seen from target satellite."""
+    dt = np.arange(-2, 2.001, 0.01)                     # 2 seconds before to 2 seconds after
+    our_r, our_v = where(target, target, row["tca_s"] + dt)
+    gap = where(sat, target, row["tca_s"] + dt)[0] - our_r
+    up, along, side = split(our_r, our_v, gap)
+    fig, (left, right) = plt.subplots(1, 2, figsize=(12, 4.8))
+    left.plot(dt, np.linalg.norm(gap, axis=1))
+    left.axhline(row["miss_km"], color="grey", linestyle="--", label=f"closest: {row['miss_km']:.2f} km")
+    left.set(xlabel="Seconds from the closest point", ylabel="Distance (km)", ylim=(0, None),
+             title=f"{row['name']} ({row['norad']}), {row['tca_utc'][:19]} UTC")
+    right.plot(dt, up, label="up")
+    right.plot(dt, along, label="along")
+    right.plot(dt, side, label="side")
+    right.set(xlabel="Seconds from the closest point", ylabel="Gap (km)",
+              title=f"Gap seen from {name}, in three directions")
+    for ax in (left, right):
+        ax.grid(alpha=0.3)
+        ax.legend()
+    fig.tight_layout()
+    fig.savefig(PLOTS / "closest_pass.png", dpi=150)
+    plt.close(fig)
 
 
 def main():
-    start = time.time()
-    t_name, l1, l2 = read_tle(DATA / "target.tle")[0]
-    tsat = Satrec.twoline2rv(l1, l2)
-    objs = read_tle(DATA / "shortlist.tle")
-    sl = pd.read_csv(RESULTS / "shortlist.csv")
-    types = {int(n): s.replace("spacetrack_", "").replace(".tle", "")
-             for n, s in zip(sl["norad"], sl["source"])}
+    """Search all objects, sort the passes and save them."""
+    PLOTS.mkdir(parents=True, exist_ok=True)
+    name, target = load_target()
+    objects = load_shortlist()
+    kinds = pd.read_csv(RESULTS / "shortlist.csv").set_index("norad")["kind"]
+    times = np.arange(0, DAYS * 86400 + 1, FINE_STEP_S, dtype=float)
+    our_r, _ = where(target, target, times)
+    rows = []
+    for norad, (o_name, sat) in objects.items():
+        rows += find_passes(target, sat, o_name, kinds[norad], times, our_r)
+    if not rows:
+        raise SystemExit(f"No pass closer than {REPORT_KM} km. Did you run shortlist.py for this satellite?")
 
-    t_grid = np.arange(0, DAYS * 86400 + 1, STEP_S, dtype=float)
-    jd, fr = jd_at(tsat, t_grid)
-    e_t, r_t, v_t = state(tsat, jd, fr)
-    print(f"Target: {t_name}; objects: {len(objs)}; samples per object: {len(t_grid)}")
-
-    events = []
-    for name, o1, o2 in objs:
-        osat = Satrec.twoline2rv(o1, o2)
-        e_o, r_o, _ = state(osat, jd, fr)
-        d = np.linalg.norm(r_o - r_t, axis=1)
-        d[(e_o != 0) | (e_t != 0)] = np.inf
-
-        i = np.arange(1, len(d) - 1)
-        cand = i[(d[i] < d[i - 1]) & (d[i] <= d[i + 1]) & (d[i] < CANDIDATE_KM)]
-
-        for k in cand:
-            tca = refine_tca(tsat, osat, t_grid[k - 1], t_grid[k + 1])
-            jdc, frc = jd_at(tsat, tca)
-            _, rt, vt = state(tsat, jdc, frc)
-            _, ro, vo = state(osat, jdc, frc)
-            dr, dv = ro - rt, vo - vt
-            miss = float(np.linalg.norm(dr))
-            if miss > REPORT_KM:
-                continue
-            dR, dT, dN = rtn(rt, vt, dr)
-            jd_full = float(jdc + frc)
-            events.append({
-                "norad": osat.satnum,
-                "name": name,
-                "object_type": types.get(osat.satnum, ""),
-                "tca_utc": jd_to_utc(jd_full).strftime("%Y-%m-%d %H:%M:%S.%f")[:-3],
-                "t_days": round(tca / 86400, 5),
-                "miss_km": round(miss, 4),
-                "radial_km": round(float(dR[0]), 4),
-                "along_track_km": round(float(dT[0]), 4),
-                "cross_track_km": round(float(dN[0]), 4),
-                "v_rel_kms": round(float(np.linalg.norm(dv)), 4),
-                "target_pred_days": round(tca / 86400, 3),
-                "object_pred_days": round(jd_full - (osat.jdsatepoch + osat.jdsatepochF), 3),
-            })
-        print(f"  {name:28s} candidates {len(cand):4d}, events <= {REPORT_KM:.0f} km: "
-              f"{sum(1 for ev in events if ev['norad'] == osat.satnum)}")
-
-    if not events:
-        print(f"No events at or below {REPORT_KM} km. Raise REPORT_KM and run again.")
-        return
-
-    df = pd.DataFrame(events).sort_values("miss_km").reset_index(drop=True)
-    df.insert(0, "rank", np.arange(1, len(df) + 1))
-    per_obj = df.loc[df.groupby("norad")["miss_km"].idxmin()].sort_values("miss_km")
-
-    df.to_csv(RESULTS / "conjunctions.csv", index=False)
-    with pd.ExcelWriter(RESULTS / "conjunctions.xlsx") as xw:
-        df.to_excel(xw, sheet_name="all_events", index=False)
-        per_obj.to_excel(xw, sheet_name="closest_per_object", index=False)
-
-    # Plot 1: every event over the month
-    fig, ax = plt.subplots(figsize=(10, 4.5))
-    for typ, g in df.groupby("object_type"):
-        ax.scatter(g["t_days"], g["miss_km"], s=14, label=typ or "unknown")
-    ax.set_xlabel("Days from target TLE epoch"); ax.set_ylabel("Miss distance (km)")
-    ax.set_title(f"{t_name}: close approaches within {REPORT_KM:.0f} km over {DAYS} days")
-    ax.grid(alpha=0.3); ax.legend()
-    fig.tight_layout(); fig.savefig(PLOTS / "conjunction_timeline.png", dpi=150); plt.close(fig)
-
-    # Plot 2: the closest event, distance vs time and relative path in the target's RTN frame
-    top = df.iloc[0]
-    osat = next(Satrec.twoline2rv(a, b) for n, a, b in objs
-                if Satrec.twoline2rv(a, b).satnum == top["norad"])
-    tca = top["t_days"] * 86400
-    ts = tca + np.arange(-300, 301, 1.0)
-    jdw, frw = jd_at(tsat, ts)
-    _, rt, vt = state(tsat, jdw, frw)
-    _, ro, _ = state(osat, jdw, frw)
-    dR, dT, dN = rtn(rt, vt, ro - rt)
-    dist = np.sqrt(dR**2 + dT**2 + dN**2)
-
-    fig = plt.figure(figsize=(13, 5.5))
-    ax1 = fig.add_subplot(1, 2, 1)
-    ax1.plot(ts - tca, dist)
-    ax1.axvline(0, color="grey", linestyle="--")
-    ax1.set_xlabel("Time from TCA (s)"); ax1.set_ylabel("Distance (km)")
-    ax1.set_title(f"{top['name']} ({top['norad']}): miss {top['miss_km']:.3f} km")
-    ax1.grid(alpha=0.3)
-    ax2 = fig.add_subplot(1, 2, 2, projection="3d")
-    near = dist < 200
-    ax2.plot(dT[near], dN[near], dR[near], label="object relative to target")
-    ax2.scatter([0], [0], [0], color="black", s=30, label=t_name)
-    j = int(np.argmin(dist))
-    ax2.scatter([dT[j]], [dN[j]], [dR[j]], color="red", s=30, label="object at TCA")
-    ax2.set_xlabel("Along-track (km)"); ax2.set_ylabel("Cross-track (km)"); ax2.set_zlabel("Radial (km)")
-    ax2.set_title(f"Relative path, TCA {top['tca_utc']} UTC")
-    ax2.legend(loc="upper left")
-    fig.tight_layout(); fig.savefig(PLOTS / "conjunction_closest.png", dpi=150); plt.close(fig)
-
-    print(f"\nEvents at or below {REPORT_KM:.0f} km: {len(df)} from {df['norad'].nunique()} objects")
-    print(df.head(10)[["rank", "name", "tca_utc", "miss_km", "radial_km",
-                       "along_track_km", "cross_track_km", "v_rel_kms"]].to_string(index=False))
-    print(f"Saved conjunctions.csv, conjunctions.xlsx and 2 plots. Done in {time.time() - start:.0f} s")
+    table = pd.DataFrame(rows).sort_values("miss_km", ignore_index=True)
+    table.insert(0, "rank", table.index + 1)                 # rank 1 = the closest pass
+    best = table.drop_duplicates("norad")                    # the closest pass of each object
+    table.to_csv(RESULTS / "conjunctions.csv", index=False)
+    with pd.ExcelWriter(RESULTS / "conjunctions.xlsx") as book:
+        table.to_excel(book, sheet_name="all_passes", index=False)
+        best.to_excel(book, sheet_name="closest_per_object", index=False)
+    draw_passes(name, table)
+    draw_closest(name, target, objects[table.loc[0, "norad"]][1], table.loc[0])
+    print(f"{len(table)} passes closer than {REPORT_KM:.0f} km, from {len(best)} objects")
+    print(table.head(10)[["rank", "name", "tca_utc", "miss_km", "up_km", "along_km", "side_km",
+                          "speed_kms"]].to_string(index=False))
 
 
 if __name__ == "__main__":
