@@ -11,7 +11,7 @@ python -m venv .venv
 .venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 python src\download_spacetrack.py     # needs a free Space-Track account
-python src\choose_target.py          # press Enter for LANDSAT 8, or type another NORAD ID
+python src\choose_target.py          # press Enter for ORBCOMM FM 110, or type another NORAD ID
 python src\run_all.py
 ```
 
@@ -48,3 +48,4 @@ Tables are in `outputs/results/`, plots are in `outputs/plots/`.
 - Nobody fires an engine during the month. Constellations that steer often (Starlink, Kuiper, OneWeb) are left out for this reason, so real traffic at this height is higher.
 - The avoidance burn is one quick push along the flight direction, followed later by an equal return burn.
 - The satellite flies with its small area forward, which keeps drag low.
+- TLE data: Space-Track.org
