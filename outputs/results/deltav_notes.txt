@@ -1,0 +1,17 @@
+ORBCOMM FM 110: 694 to 697 km, mean height 696 km, speed 7.51 km/s
+Drag number: 0.0128 m^2/kg small area forward, 0.032 m^2/kg large area forward
+Air density at this height (normal Sun): 3.83e-14 kg/m^3
+One avoidance burn with return burn: 72.0 cm/s
+Optional end burn down to 300 km: 108.8 m/s
+Time to deorbit without an engine:
+  Sun low: deorbits in 342.1 years small area forward, 136.83 years large area forward
+  Sun mean: deorbits in 85.5 years small area forward, 34.21 years large area forward
+  Sun high: deorbits in 24.4 years small area forward, 9.77 years large area forward
+
+5-year budget (m/s):
+ sun  drag_makeup_ms  collision_avoidance_ms  end_of_life_reserve_ms  margin_ms  total_ms
+ low             0.5                     7.2                   108.8       23.3     139.9
+mean             2.2                     7.2                   108.8       23.6     141.8
+high             7.6                     7.2                   108.8       24.7     148.4
+
+250 satellites: about 500 avoidance burns a year, or 10 a week

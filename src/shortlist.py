@@ -1,158 +1,132 @@
-"""Shortlist catalogue objects that come closest to the target over 30 days.
+"""(Task 1): choose 25 objects that come closest to target satellite.
 
-Outputs:
-  outputs/results/shortlist_funnel.txt  counts after each filter
-  outputs/results/shortlist.csv         the kept objects with their minimum distance
-  data/shortlist.tle                    TLEs of the kept objects (input for Task 1 and 2)
+Note: there are more than 30,000 objects. Checking all of them carefully is slow.
+So first filter out the ones that can never come close, using quick tests.
+Then, test the rest accordingly.
+
+Inputs  : data/target.tle and the four data/spacetrack_*.tle files
+Outputs : data/shortlist.tle                    # TLEs of the 25 objects
+          outputs/results/shortlist.csv         # the 25 objects in a table
+          outputs/results/shortlist_funnel.txt  # how many left after each test
 """
-from pathlib import Path
 import time
 
 import numpy as np
 import pandas as pd
 from sgp4.api import Satrec, SatrecArray
 
-ROOT = Path(__file__).resolve().parent.parent
-DATA = ROOT / "data"
-RESULTS = ROOT / "outputs" / "results"
-RESULTS.mkdir(parents=True, exist_ok=True)
+from settings import (ALT_PAD_KM, COARSE_STEP_S, DATA, DAYS, EXCLUDE_NAMES, MAX_EPOCH_AGE_DAYS,
+                      N_KEEP, RESULTS, V_REL_MAX)
+from tle_utils import clock, epoch_day, load_target, orbit_size, read_tle, where
 
-MU = 398600.4418  # km^3/s^2
-RE = 6378.137     # km
-
-# Settings (state these in the report)
-CATALOG_FILES = ["spacetrack_payload.tle", "spacetrack_rocket_body.tle",
-                 "spacetrack_debris.tle", "spacetrack_unknown.tle"]
-EXCLUDE_NAME_PREFIXES = ["STARLINK", "KUIPER", "GEESAT", "ONEWEB", "TBA"]  # manoeuvring constellations, target's siblings, unidentified objects
-MAX_EPOCH_AGE_DAYS = 30
-ALT_PAD_KM = 50.0
-DAYS = 30
-STEP_S = 20
-N_KEEP = 25
-CHUNK = 20  # objects propagated at once (keeps memory under about 100 MB)
+KINDS = {"payload": "spacetrack_payload.tle", "rocket body": "spacetrack_rocket_body.tle",
+         "debris": "spacetrack_debris.tle", "unknown": "spacetrack_unknown.tle"}
+GROUP = 20      # test 20 objects at a time, to not run out of memory
 
 
-def read_tle(path):
-    """Return a list of (name, line1, line2) from a 3-line TLE file."""
-    lines = [l.rstrip() for l in path.read_text().splitlines() if l.strip()]
-    objs, i = [], 0
-    while i < len(lines) - 2:
-        if lines[i + 1].startswith("1 ") and lines[i + 2].startswith("2 "):
-            objs.append((lines[i].strip(), lines[i + 1], lines[i + 2]))
-            i += 3
-        else:
-            i += 1
-    return objs
+def quick_tests(target):
+    """Filter out objects that cannot come close, or that we cannot predict.
+
+    Input   : target = target satellite
+    Output  : (objects left, list of counts after each test)
+    """
+    # Test 1: every object once, and not the target satellite
+    pool = {}
+    for kind, filename in KINDS.items():
+        for name, line1, line2 in read_tle(DATA / filename):
+            sat = Satrec.twoline2rv(line1, line2)
+            if sat.satnum != target.satnum and sat.error == 0:
+                pool.setdefault(sat.satnum, (name, kind, line1, line2, sat))
+    counts = [("All objects", len(pool))]
+
+    # Test 2: TLE must be fresh
+    pool = {k: o for k, o in pool.items()
+            if abs(epoch_day(target) - epoch_day(o[4])) <= MAX_EPOCH_AGE_DAYS}
+    counts.append((f"TLE at most {MAX_EPOCH_AGE_DAYS} days old", len(pool)))
+
+    # Test 3: leave out the names listed in settings.py
+    pool = {k: o for k, o in pool.items() if not o[0].upper().startswith(EXCLUDE_NAMES)}
+    counts.append(("After leaving out " + ", ".join(EXCLUDE_NAMES), len(pool)))
+
+    # Test 4: two objects can only meet if they reach the same height
+    _, low, high = orbit_size(target)
+    low, high = low - ALT_PAD_KM, high + ALT_PAD_KM
+    kept = {}
+    for k, o in pool.items():
+        _, obj_low, obj_high = orbit_size(o[4])
+        if obj_high >= low and obj_low <= high:
+            kept[k] = o
+    counts.append((f"Reaches heights {low:.0f} to {high:.0f} km", len(kept)))
+    return kept, counts
 
 
-def perigee_apogee(sat):
-    """Perigee and apogee altitude in km from the TLE mean elements."""
-    n = sat.no_kozai / 60.0              # rad/min -> rad/s
-    a = (MU / n ** 2) ** (1.0 / 3.0)     # km
-    return a * (1 - sat.ecco) - RE, a * (1 + sat.ecco) - RE
+def closest_pass(gap, speed):
+    """Estimate how close an object really gets.
+
+    Input   : gap = arrows from the target to the object (km), speed = how fast each gap changes (km/s)
+    Output  : (closest distance in km, number of the check where it happens)
+    Assumes : for a few seconds the gap changes along a straight line
+    """
+    d = np.linalg.norm(gap, axis=1)
+    # A "dip" is a check that is closer than the check before and the check after
+    dip = np.where((d[1:-1] < d[:-2]) & (d[1:-1] <= d[2:]))[0] + 1
+    dip = dip[d[dip] < 50 + V_REL_MAX * COARSE_STEP_S / 2]       # far dips cannot be a close pass
+    if len(dip) == 0:
+        return float(np.nanmin(d)), int(np.nanargmin(d))
+    g, s = gap[dip], speed[dip]
+    # On a straight line, the closest moment is where gap and speed are at right angles
+    wait = -(g * s).sum(axis=1) / (s * s).sum(axis=1)
+    wait = np.clip(wait, -COARSE_STEP_S, COARSE_STEP_S)
+    best = np.linalg.norm(g + s * wait[:, None], axis=1)
+    j = int(np.argmin(best))
+    return float(best[j]), int(dip[j])
 
 
 def main():
-    t0 = time.time()
+    """Run the funnel and save the closest objects."""
+    start = time.time()
+    RESULTS.mkdir(parents=True, exist_ok=True)
+    name, target = load_target()
+    pool, counts = quick_tests(target)
 
-    # Target
-    name_t, l1_t, l2_t = read_tle(DATA / "target.tle")[0]
-    tsat = Satrec.twoline2rv(l1_t, l2_t)
-    t_peri, t_apo = perigee_apogee(tsat)
-    t_epoch = tsat.jdsatepoch + tsat.jdsatepochF
-    print(f"Target: {name_t} ({tsat.satnum}), {t_peri:.1f}-{t_apo:.1f} km")
+    # Test 5: follow every object that is left for 30 days
+    times = np.arange(0, DAYS * 86400 + 1, COARSE_STEP_S, dtype=float)
+    whole, part = clock(target, times)
+    our_r, our_v = where(target, target, times)
+    keys, found = list(pool), []
+    for i in range(0, len(keys), GROUP):
+        group = keys[i:i + GROUP]
+        error, r, v = SatrecArray([pool[k][4] for k in group]).sgp4(whole, part)
+        for j, k in enumerate(group):
+            if error[j].any():
+                continue               # it falls out of orbit during the month
+            miss, check = closest_pass(r[j] - our_r, v[j] - our_v)
+            found.append((miss, k, times[check] / 86400))
+        if i // GROUP % 20 == 0:
+            print(f"  tested {i} of {len(keys)}")
+    counts.append(("Stays in orbit for the whole month", len(found)))
 
-    # 1. Pool, without duplicates and without the target
-    pool = {}
-    for fname in CATALOG_FILES:
-        path = DATA / fname
-        if not path.exists():
-            print(f"  missing {fname}, skipped")
-            continue
-        for name, l1, l2 in read_tle(path):
-            sat = Satrec.twoline2rv(l1, l2)
-            if sat.satnum != tsat.satnum:
-                pool[sat.satnum] = (name, l1, l2, sat, fname)
+    # Test 6: keep the closest ones
+    found.sort()
+    found = found[:N_KEEP]
+    counts.append((f"The {N_KEEP} closest", len(found)))
 
-    rows = []
-    for norad, (name, l1, l2, sat, src) in pool.items():
-        peri, apo = perigee_apogee(sat)
-        age = abs(t_epoch - (sat.jdsatepoch + sat.jdsatepochF))
-        rows.append(dict(norad=norad, name=name, source=src,
-                         perigee_km=peri, apogee_km=apo,
-                         epoch_age_days=age))
-    df = pd.DataFrame(rows)
-    funnel = [("Pool (unique, without target)", len(df))]
-
-    # 2. Stale filter
-    df = df[df.epoch_age_days <= MAX_EPOCH_AGE_DAYS]
-    funnel.append((f"Epoch within {MAX_EPOCH_AGE_DAYS} days", len(df)))
-
-    # 3. Exclude frequent manoeuvrers
-    for prefix in EXCLUDE_NAME_PREFIXES:
-        df = df[~df["name"].str.upper().str.startswith(prefix)]
-    funnel.append((f"Excluding {EXCLUDE_NAME_PREFIXES}", len(df)))
-
-    # 4. Perigee/apogee filter
-    lo, hi = t_peri - ALT_PAD_KM, t_apo + ALT_PAD_KM
-    df = df[(df.perigee_km <= hi) & (df.apogee_km >= lo)].copy()
-    funnel.append((f"Altitude overlap {lo:.0f}-{hi:.0f} km", len(df)))
-
-    # 5. Coarse screening over 30 days
-    off = np.arange(0, DAYS * 86400, STEP_S) / 86400.0   # days
-    fr_all = tsat.jdsatepochF + off
-    jd = tsat.jdsatepoch + np.floor(fr_all)
-    fr = fr_all - np.floor(fr_all)
-    e_t, r_t, _ = tsat.sgp4_array(jd, fr)
-    r_t[e_t != 0] = np.nan
-
-    ids = df.norad.tolist()
-    min_d = np.full(len(ids), np.nan)
-    t_min = np.full(len(ids), np.nan)
-    print(f"Screening {len(ids)} objects over {DAYS} days at {STEP_S} s...")
-    for k in range(0, len(ids), CHUNK):
-        chunk = ids[k:k + CHUNK]
-        arr = SatrecArray([pool[i][3] for i in chunk])
-        e, r, _ = arr.sgp4(jd, fr)                 # (n, t), (n, t, 3)
-        d = np.linalg.norm(r - r_t[None, :, :], axis=2)
-        d[e != 0] = np.nan
-        for j in range(len(chunk)):
-            if np.all(np.isnan(d[j])):
-                continue
-            idx = int(np.nanargmin(d[j]))
-            min_d[k + j] = d[j, idx]
-            t_min[k + j] = off[idx]
-        done = min(k + CHUNK, len(ids))
-        if done % 100 == 0 or done == len(ids):
-            print(f"  {done}/{len(ids)} done")
-
-    df["min_dist_km"] = min_d
-    df["t_min_days"] = t_min
-    df = df.dropna(subset=["min_dist_km"])
-    funnel.append(("Propagated without SGP4 errors", len(df)))
-
-    # 6. Rank and keep
-    df = df.sort_values("min_dist_km").head(N_KEEP)
-    funnel.append((f"Kept: closest {N_KEEP}", len(df)))
-
-    # Save results
-    df.to_csv(RESULTS / "shortlist.csv", index=False, float_format="%.3f")
-    with open(DATA / "shortlist.tle", "w") as f:
-        for norad in df.norad:
-            name, l1, l2, _, _ = pool[norad]
-            f.write(f"{name}\n{l1}\n{l2}\n")
-    with open(RESULTS / "shortlist_funnel.txt", "w") as f:
-        for label, n in funnel:
-            f.write(f"{label}: {n}\n")
-
-    print("\nFunnel:")
-    for label, n in funnel:
-        print(f"  {label}: {n}")
-    print("\nKept objects:")
-    print(df[["norad", "name", "source", "perigee_km", "apogee_km",
-              "min_dist_km", "t_min_days"]].to_string(index=False))
-    print(f"\nSource mix: {df.source.value_counts().to_dict()}")
-    print(f"Done in {time.time() - t0:.0f} s")
+    table = []
+    for miss, k, day in found:
+        o_name, kind, _, _, sat = pool[k]
+        _, low, high = orbit_size(sat)
+        table.append({"norad": k, "name": o_name, "kind": kind, "lowest_km": round(low, 1),
+                      "highest_km": round(high, 1), "tilt_deg": round(np.degrees(sat.inclo), 2),
+                      "tle_age_days": round(epoch_day(target) - epoch_day(sat), 2),
+                      "closest_km": round(miss, 2), "closest_day": round(day, 2)})
+    table = pd.DataFrame(table)
+    table.to_csv(RESULTS / "shortlist.csv", index=False)
+    (DATA / "shortlist.tle").write_text(
+        "".join(f"{pool[k][0]}\n{pool[k][2]}\n{pool[k][3]}\n" for _, k, _ in found), encoding="utf-8")
+    funnel = "\n".join(f"{label}: {n}" for label, n in counts)
+    (RESULTS / "shortlist_funnel.txt").write_text(funnel + "\n", encoding="utf-8")
+    print(f"Target satellite: {name}\n{funnel}\n{table.to_string(index=False)}")
+    print(f"Done in {time.time() - start:.0f} s")
 
 
 if __name__ == "__main__":

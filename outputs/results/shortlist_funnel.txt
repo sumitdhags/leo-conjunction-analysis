@@ -1,6 +1,6 @@
-Pool (unique, without target): 33066
-Epoch within 30 days: 33066
-Excluding ['STARLINK', 'KUIPER', 'GEESAT', 'ONEWEB', 'TBA']: 20167
-Altitude overlap 564-675 km: 4289
-Propagated without SGP4 errors: 4289
-Kept: closest 25: 25
+All objects: 33070
+TLE at most 7 days old: 32664
+After leaving out STARLINK, KUIPER, ONEWEB, TBA, ORBCOMM FM 1: 19860
+Reaches heights 664 to 727 km: 4087
+Stays in orbit for the whole month: 4087
+The 25 closest: 25

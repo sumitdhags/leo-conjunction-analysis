@@ -1,4 +1,4 @@
-solar_activity,density_kg_m3,drag_makeup_ms,collision_avoidance_ms,disposal_ms,margin_ms,total_ms
-low,0.0,2.7132,3.6,46.4206,10.5468,63.2805
-mean,0.0,9.9484,3.6,46.4206,11.9938,71.9628
-high,0.0,36.176,3.6,46.4206,17.2393,103.4359
+sun,drag_makeup_ms,collision_avoidance_ms,end_of_life_reserve_ms,margin_ms,total_ms
+low,0.545,7.200,108.805,23.310,139.859
+mean,2.180,7.200,108.805,23.637,141.821
+high,7.628,7.200,108.805,24.727,148.360
