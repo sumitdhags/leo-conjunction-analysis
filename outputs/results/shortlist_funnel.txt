@@ -1,6 +1,6 @@
 All objects: 33070
-TLE at most 7 days old: 32667
-After leaving out STARLINK, KUIPER, ONEWEB, TBA, LANDSAT 9: 19889
-Reaches heights 672 to 733 km: 4169
-Stays in orbit for the whole month: 4169
+TLE at most 7 days old: 32664
+After leaving out STARLINK, KUIPER, ONEWEB, TBA, ORBCOMM FM 1: 19860
+Reaches heights 664 to 727 km: 4087
+Stays in orbit for the whole month: 4087
 The 25 closest: 25

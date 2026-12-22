@@ -12,7 +12,7 @@ import re
 
 from sgp4.api import Satrec
 
-from settings import DATA, LANDSAT_8, RESULTS
+from settings import DATA, DEFAULT_TARGET, RESULTS
 from tle_utils import read_tle
 
 FILES = ("payload", "rocket_body", "debris", "unknown")
@@ -58,7 +58,7 @@ def main():
     if not (DATA / "spacetrack_payload.tle").exists():
         raise SystemExit("No catalogue yet. Run download_spacetrack.py first.")
     while True:
-        norad = int(ask_number("NORAD ID of the target satellite", LANDSAT_8["norad"]))
+        norad = int(ask_number("NORAD ID of the target satellite", DEFAULT_TARGET["norad"]))
         tle = find_tle(norad)
         if tle:
             break
@@ -66,14 +66,14 @@ def main():
     name = tle[0]
     print(f"Found: {name} ({norad})")
 
-    target = dict(LANDSAT_8, norad=norad)
-    if norad != LANDSAT_8["norad"]:
+    target = dict(DEFAULT_TARGET, norad=norad)
+    if norad != DEFAULT_TARGET["norad"]:
         print("Enter its data. If a value is not published, use an assumption and state it in the report.")
         print("The values in [ ] belong to LANDSAT 8, so do not just press Enter.")
-        target["mass_kg"] = ask_number("Mass (kg)", LANDSAT_8["mass_kg"])
-        target["small_area_m2"] = ask_number("Area facing forward in normal flight (m^2)", LANDSAT_8["small_area_m2"])
-        target["large_area_m2"] = ask_number("Largest area (m^2)", LANDSAT_8["large_area_m2"])
-        target["thrust_n"] = ask_number("Thrust of its engine (N)", LANDSAT_8["thrust_n"])
+        target["mass_kg"] = ask_number("Mass (kg)", DEFAULT_TARGET["mass_kg"])
+        target["small_area_m2"] = ask_number("Area facing forward in normal flight (m^2)", DEFAULT_TARGET["small_area_m2"])
+        target["large_area_m2"] = ask_number("Largest area (m^2)", DEFAULT_TARGET["large_area_m2"])
+        target["thrust_n"] = ask_number("Thrust of its engine (N)", DEFAULT_TARGET["thrust_n"])
         # Sister satellites fly together on purpose, so they are not a collision risk
         found = re.match(r"[A-Z]+", name.upper())
         guess = found.group() if found else name.upper()

@@ -15,9 +15,9 @@ from tle_utils import epoch_day, orbit_size, read_tle
 
 # ---------- Criteria ----------
 LOWEST_KM, HIGHEST_KM = 500, 900      # low Earth orbits
-TILT_MIN, TILT_MAX = 40, 60           # degrees; tilts a PNT constellation could use
-MAX_OVAL = 0.005                      # eccentricity
-MAX_AGE_DAYS = 3                      # the TLE must be fresh
+TILT_MIN, TILT_MAX = 30, 80           # degrees;
+MAX_OVAL = 0.050                      # eccentricity
+MAX_AGE_DAYS = 9                      # the TLE must be fresh
 
 # Big constellations steer often so we skip the following as targets
 SKIP = ("STARLINK", "KUIPER", "ONEWEB", "GUOWANG", "HULIANWANG", "QIANFAN", "YAOGAN",
