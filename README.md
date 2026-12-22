@@ -3,7 +3,7 @@ Python tool for LEO conjunction assessment, collision probability estimation, an
 
 # LEO Conjunction Assessment and Collision Avoidance
 
-A Python tool for basic conjunction assessment and collision avoidance analysis
+A Python tool for conjunction assessment and collision avoidance analysis
 of a representative LEO satellite, using public TLE data and SGP4 propagation.
 
 ## What it does
@@ -20,6 +20,5 @@ of a representative LEO satellite, using public TLE data and SGP4 propagation.
    covariance, shows how orbital uncertainty affects that probability, and
    plans an avoidance manoeuvre with its delta-v and the miss distance before
    and after.
-4. **Constellation-level notes**
-   Outlines how the approach scales to a large constellation and estimates the
-   delta-v budget for a 5-year mission.
+4. **Delta-v budget**
+   Estimates delta-v budget for a 5-year mission.
